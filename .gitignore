@@ -1,0 +1,51 @@
+# ============ Dependencies ============
+node_modules/
+
+# ============ Runtime / Data (không đẩy lên git) ============
+# Dữ liệu danh sách và trạng thái submit
+data/
+# File Excel tải lên
+uploads/
+# Log theo tuần
+logs/
+
+# ============ Cấu hình nhạy cảm ============
+# Mật khẩu admin, Gemini API key, URL đích (tạo tại máy khi chạy)
+config.json
+
+# ============ Build / Phân phối ============
+# Thư mục build exe (pkg)
+dist/
+# Bản build đóng gói cho khách (có node_modules riêng, server obfuscated)
+dist_khachhang/
+
+# ============ Môi trường ============
+.env
+.env.local
+.env.*.local
+
+# ============ Hệ điều hành ============
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ============ IDE / Editor ============
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# ============ NPM ============
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.npm
+.yarn-integrity
+
+# ============ Puppeteer / Chrome ============
+# Cache Chrome tải bởi Puppeteer (thường nằm ở homedir, thêm nếu copy vào project)
+.cache/
+
+# ============ Optional: lock file (giữ package-lock.json để build nhất quán) ============
+# package-lock.json

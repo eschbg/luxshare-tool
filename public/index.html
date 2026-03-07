@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Luxshare-automation</title>
+  <meta name="description" content="Automated form submission tool for Luxshare HR registration">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="icon" href="logo.png">
+</head>
+
+<body>
+
+  <!-- Header -->
+  <header class="header">
+    <div class="header-inner">
+      <div class="logo">
+        <img src="logo.png" alt="Logo" class="logo-image" style="width: 36px; height: 36px; border-radius: 8px;">
+        <h1>Luxshare-automation</h1>
+      </div>
+      <div class="header-actions" style="display: flex; align-items: center; gap: 12px;">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span style="font-size:14px; color:var(--text-secondary);">UI Logs</span>
+          <label class="switch"><input type="checkbox" id="header-log-switch" onchange="toggleLogsFromSwitch(this.checked)"><span class="slider"></span></label>
+        </div>
+        <button class="btn btn-ghost btn-sm" onclick="addRecord()" id="btn-add">➕ Thêm</button>
+        <button class="btn btn-danger btn-sm" onclick="clearAll()" id="btn-clear">🗑️ Reset</button>
+        <div class="menu-container">
+          <button class="btn btn-ghost btn-icon" onclick="toggleMenu()" id="btn-menu" style="font-size: 20px;">⋮</button>
+          <div class="dropdown-menu" id="dropdown-menu" style="display: none;">
+            <div class="list-tile" onclick="openTargetUrlModal()">🔗 Cấu hình URL đích</div>
+            <div class="list-tile" onclick="openAdminAuthModal()">⚙️ Cấu hình Admin</div>
+            <div class="list-tile" onclick="downloadLogs()">📥 Tải File Log TXT</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <div class="main-container">
+
+    <!-- Stats Bar -->
+    <div class="stats-bar">
+      <div class="stat-card">
+        <div class="stat-icon total">📋</div>
+        <div class="stat-info">
+          <h3 id="stat-total">0</h3>
+          <p>Tổng cộng</p>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon pending">⏳</div>
+        <div class="stat-info">
+          <h3 id="stat-pending">0</h3>
+          <p>Chờ xử lý</p>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon processing">🔄</div>
+        <div class="stat-info">
+          <h3 id="stat-processing">0</h3>
+          <p>Đang xử lý</p>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon success">✅</div>
+        <div class="stat-info">
+          <h3 id="stat-success">0</h3>
+          <p>Thành công</p>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon failed">❌</div>
+        <div class="stat-info">
+          <h3 id="stat-failed">0</h3>
+          <p>Thất bại</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Upload Area -->
+    <div class="upload-area" id="upload-area" onclick="document.getElementById('file-input').click()">
+      <div class="upload-icon">📁</div>
+      <h3>Kéo & thả file Excel vào đây hoặc click để chọn file</h3>
+      <p>Hỗ trợ định dạng .xlsx, .xls — Các cột dữ liệu sẽ tự động được nhận diện (quản lý ngày cấp và ngày hết hạn ẩn)</p>
+      <input type="file" id="file-input" accept=".xlsx,.xls" onchange="handleFileUpload(event)">
+    </div>
+
+    <!-- Progress Bar -->
+    <div class="progress-container" id="progress-container">
+      <div class="progress-info" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+        <div style="display: flex; align-items: center; gap: 12px;">
+          <span id="progress-text">Đang xử lý...</span>
+          <strong id="progress-count">0/0</strong>
+        </div>
+        <button class="btn btn-danger btn-sm" id="btn-submit-cancel" onclick="cancelSubmitStream()" style="display: none;">⏹️ Dừng submit</button>
+      </div>
+      <div class="progress-bar-track">
+        <div class="progress-bar-fill" id="progress-bar"></div>
+      </div>
+      <div class="progress-log" id="progress-log"></div>
+    </div>
+
+    <!-- Control Panel -->
+    <div class="control-panel" id="control-panel" style="display:none;">
+      <div class="control-group">
+        <button class="btn btn-success" onclick="submitAll()" id="btn-submit-all">🚀 Submit tất cả</button>
+        <button class="btn btn-warning" onclick="retryFailed()" id="btn-retry">🔄 Retry thất bại</button>
+        <button class="btn btn-ghost" onclick="document.getElementById('file-input').click()">📥 Import thêm</button>
+      </div>
+      <div class="control-group" style="display: flex; gap: 10px; align-items: center;">
+        <input type="text" id="search-input" placeholder="Tìm kiếm nhanh..." onkeyup="onSearchInput()" style="padding: 6px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--bg-card); color: var(--text-primary); width: 200px;">
+        <span style="font-size:12px; color:var(--text-muted);" id="filter-info">Showing all records</span>
+      </div>
+    </div>
+
+    <!-- Data Table -->
+    <div class="table-container" id="table-container" style="display:none;">
+      <div class="table-header">
+        <h2>📊 Danh sách nhân viên</h2>
+        <span style="font-size:12px; color:var(--text-muted);" id="table-count"></span>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Họ và Tên</th>
+              <th>Giới tính</th>
+              <th>Ngày sinh</th>
+              <th>Địa chỉ</th>
+              <th>CCCD</th>
+              <th>Trạng thái</th>
+              <th>Thao tác</th>
+            </tr>
+          </thead>
+          <tbody id="table-body">
+          </tbody>
+        </table>
+      </div>
+      
+      <div class="pagination-container" id="pagination-container" style="display:none; padding: 12px 24px; border-top: 1px solid var(--border-color); justify-content: space-between; align-items: center;">
+        <span style="font-size:13px; color:var(--text-muted);" id="pagination-info">Showing 1 to 50 of 1000 entries</span>
+        <div class="pagination-controls" style="display: flex; gap: 8px;">
+          <button class="btn btn-ghost btn-sm" onclick="prevPage()" id="btn-prev-page">Trước</button>
+          <span id="page-numbers" style="display:flex; gap: 4px; align-items: center;"></span>
+          <button class="btn btn-ghost btn-sm" onclick="nextPage()" id="btn-next-page">Sau</button>
+        </div>
+      </div>
+      
+      <div class="empty-state" id="empty-state" style="display:none;">
+        <div class="empty-icon">📋</div>
+        <h3>Chưa có dữ liệu</h3>
+        <p>Import file Excel hoặc thêm mới để bắt đầu</p>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Edit/Add Modal -->
+  <div class="modal-overlay" id="modal-overlay">
+    <div class="modal">
+      <h2 id="modal-title">✏️ Chỉnh sửa thông tin</h2>
+      <input type="hidden" id="edit-id">
+      <div class="form-row">
+        <div class="form-group">
+          <label>Họ và Tên</label>
+          <input type="text" id="edit-name" placeholder="Nguyễn Văn A">
+        </div>
+        <div class="form-group">
+          <label>Giới tính</label>
+          <select id="edit-gender">
+            <option value="nam(男)">Nam</option>
+            <option value="nữ(女)">Nữ</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Ngày sinh</label>
+          <input type="text" id="edit-birthday" placeholder="2000/01/15">
+        </div>
+        <div class="form-group">
+          <label>Số CCCD</label>
+          <input type="text" id="edit-idcode" placeholder="040099001613">
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Địa chỉ</label>
+        <input type="text" id="edit-address" placeholder="Nghi Lộc, Nghệ An">
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Ngày cấp</label>
+          <input type="text" id="edit-startdate" placeholder="2023/01/15">
+        </div>
+        <div class="form-group">
+          <label>Có giá trị đến</label>
+          <input type="text" id="edit-enddate" placeholder="2028/01/15">
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" onclick="closeModal()">Hủy</button>
+        <button class="btn btn-primary" onclick="saveRecord()">💾 Lưu</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Detail Modal -->
+  <div class="modal-overlay" id="detail-modal-overlay">
+    <div class="modal">
+      <h2 id="detail-modal-title">📋 Chi tiết nhân viên</h2>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Họ và Tên</label>
+          <div id="detail-name" style="padding:10px 14px; background:var(--bg-secondary); border-radius:var(--radius-sm); color:var(--text-primary); font-size:14px;">-</div>
+        </div>
+        <div class="form-group">
+          <label>Giới tính</label>
+          <div id="detail-gender" style="padding:10px 14px; background:var(--bg-secondary); border-radius:var(--radius-sm); color:var(--text-primary); font-size:14px;">-</div>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Ngày sinh</label>
+          <div id="detail-birthday" style="padding:10px 14px; background:var(--bg-secondary); border-radius:var(--radius-sm); color:var(--text-primary); font-size:14px;">-</div>
+        </div>
+        <div class="form-group">
+          <label>Số CCCD</label>
+          <div id="detail-idcode" style="padding:10px 14px; background:var(--bg-secondary); border-radius:var(--radius-sm); color:var(--text-primary); font-size:14px;">-</div>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Địa chỉ</label>
+        <div id="detail-address" style="padding:10px 14px; background:var(--bg-secondary); border-radius:var(--radius-sm); color:var(--text-primary); font-size:14px;">-</div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Ngày cấp</label>
+          <div id="detail-startdate" style="padding:10px 14px; background:var(--bg-secondary); border-radius:var(--radius-sm); color:var(--text-primary); font-size:14px;">-</div>
+        </div>
+        <div class="form-group">
+          <label>Có giá trị đến</label>
+          <div id="detail-enddate" style="padding:10px 14px; background:var(--bg-secondary); border-radius:var(--radius-sm); color:var(--text-primary); font-size:14px;">-</div>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Trạng thái</label>
+          <div id="detail-status" style="margin-top:8px;">-</div>
+        </div>
+        <div class="form-group">
+          <label>Thông báo Hệ thống</label>
+          <div id="detail-message" style="padding:10px 14px; background:var(--bg-secondary); border-radius:var(--radius-sm); color:var(--text-muted); font-size:13px; font-family:monospace; word-break:break-word;">-</div>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" onclick="closeDetailModal()">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Target URL Modal -->
+  <div class="modal-overlay" id="targeturl-modal-overlay">
+    <div class="modal" style="width: 480px; max-width: 90%;">
+      <h2>🔗 Cấu hình URL Form đích</h2>
+      <div class="form-group">
+        <label>Form Target URL</label>
+        <input type="text" id="target-url-input" placeholder="https://m.luxshare-ict.com/hr/...">
+        <small style="color:var(--text-secondary); display:block; margin-top:5px;">Đường dẫn URL của biểu mẫu cần tự động điền.</small>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" onclick="closeTargetUrlModal()">Đóng</button>
+        <button class="btn btn-primary" onclick="saveTargetUrl()">💾 Lưu URL</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin Auth Modal -->
+  <div class="modal-overlay" id="adminauth-modal-overlay">
+    <div class="modal" style="max-width: 400px; width: 90%;">
+      <h2>🔐 Xác thực Quản trị</h2>
+      <div class="form-group">
+        <label>Mật khẩu Admin</label>
+        <input type="password" id="admin-password-input" placeholder="Nhập mật khẩu...">
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" onclick="closeAdminAuthModal()">Hủy</button>
+        <button class="btn btn-primary" onclick="submitAdminAuth()">Xác nhận</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin Config Modal -->
+  <div class="modal-overlay" id="adminconfig-modal-overlay">
+    <div class="modal" style="width: 480px; max-width: 90%;">
+      <h2>⚙️ Cấu hình Hệ thống</h2>
+      <div class="form-group" style="display:flex; align-items:center; justify-content:space-between; background:var(--bg-secondary); padding:16px; border-radius:var(--radius-sm); margin-bottom:16px;">
+        <label style="margin-bottom:0;">Cho phép Submit chạy</label>
+        <label class="switch"><input type="checkbox" id="admin-system-enabled"><span class="slider"></span></label>
+      </div>
+      <div class="form-group">
+        <label>Tên người giới thiệu (Introducer)</label>
+        <input type="text" id="admin-introducer-input" placeholder="Ví dụ: Galaxy-2602">
+        <small style="color:var(--text-secondary); display:block; margin-top:5px;">Giá trị này sẽ được gửi kèm trong API Payload.</small>
+      </div>
+      <div class="form-group">
+        <label>Gemini API Key</label>
+        <input type="password" id="admin-gemini-key-input" placeholder="AIzaSy...">
+        <small style="color:var(--text-secondary); display:block; margin-top:5px;">Lưu trên Server để bảo mật.</small>
+      </div>
+      <div class="form-group">
+        <label>Đổi mật khẩu Quản trị mới</label>
+        <input type="password" id="admin-new-password-input" placeholder="Bỏ trống nếu không muốn đổi">
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" onclick="closeAdminConfigModal()">Đóng</button>
+        <button class="btn btn-primary" onclick="saveAdminConfig()">💾 Lưu Cấu Hình</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <script src="app.js"></script>
+</body>
+
+</html>
+
+
