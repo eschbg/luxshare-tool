@@ -5,6 +5,8 @@ const { solveCaptcha } = require('./captcha-solver');
 const logger = require('./logger');
 const { ensureChromeInstalled } = require('./chrome-ensure');
 
+const TIMEOUT = 12000;
+
 class FormSubmitter {
     constructor() {
         this.browser = null;
@@ -47,6 +49,19 @@ class FormSubmitter {
         const page = await this.browser.newPage();
         await page.setViewport({ width: 414, height: 896 });
 
+        // Forward browser console logs to Node.js terminal for debugging
+        page.on('console', msg => {
+            const type = msg.type();
+            const text = msg.text();
+            if (text.startsWith('🚀')) {
+                console.log(`  [Browser] ${text}`);
+            } else if (type === 'error') {
+                console.error(`  [Browser Error] ${text}`);
+            }
+        });
+
+        let isGeminiUsedForThisRecord = false;
+
         try {
             console.log(`\n  [Submit] ========================================`);
             console.log(`  [Submit] Processing: ${record.name} (${record.idCode})`);
@@ -59,12 +74,12 @@ class FormSubmitter {
 
             // Navigate to form
             // Use networkidle0 to ensure page is fully loaded, but reduce sleep
-            await page.goto(formUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
-            await page.waitForSelector('.mui-input', { timeout: 10000 });
-            
+            await page.goto(formUrl, { waitUntil: 'domcontentloaded', timeout: TIMEOUT });
+            await page.waitForSelector('.mui-input', { timeout: TIMEOUT });
+
             console.log(`  [Submit] Refreshing page once before filling to get a very fresh token...`);
-            await page.reload({ waitUntil: 'domcontentloaded', timeout: 15000 });
-            await page.waitForSelector('.mui-input', { timeout: 10000 });
+            await page.reload({ waitUntil: 'domcontentloaded', timeout: TIMEOUT });
+            await page.waitForSelector('.mui-input', { timeout: TIMEOUT });
             await sleep(500);
 
             // Get all text inputs: [0]=Name, [1]=CCCD, [2]=Address, [3]=CAPTCHA
@@ -138,38 +153,93 @@ class FormSubmitter {
                 console.log(`  [CAPTCHA] Attempt ${attempt}/${maxCaptchaRetries}`);
 
                 // Force refresh CAPTCHA right before reading it to prevent expiration
-                if (attempt > 1 || true) { // Always refresh even on first try just to be safe it's fresh after filling fields
-                    console.log(`  [CAPTCHA] Requesting fresh image...`);
-                    await this.refreshCaptcha(page);
-                    await sleep(800);
-                }
-
-                // Get CAPTCHA image using #imgCode or fallback
-                const captchaBase64 = await page.evaluate(() => {
+                console.log(`  [CAPTCHA] Requesting fresh image...`);
+                const oldSrc = await page.evaluate(() => {
                     const img = document.querySelector('#imgCode');
                     if (img && img.src) return img.src;
-                    // Fallback: find any data:image img
+                    // Fallback
                     const imgs = document.querySelectorAll('img');
                     for (const i of imgs) {
                         if (i.src && i.src.startsWith('data:image')) return i.src;
                     }
                     return null;
                 });
+                await this.refreshCaptcha(page);
+                let captchaBase64 = null;
+                try {
+                    console.log(`  [CAPTCHA] Đang chờ ảnh mới tải xong hoàn toàn...`);
+                    // CHÚ Ý: console.log bên trong waitForFunction là chạy ngầm trong DevTools của Chrome ẩn (headless), NodeJS không in ra được.
+                    await page.waitForFunction(
+                        (previousSrc) => {
+                            console.log("🚀 ~ FormSubmitter ~ submitRecord ~ START FUNCTION:", previousSrc)
+
+                            let img = document.querySelector('#imgCode');
+                            if (!img) {
+                                const imgs = document.querySelectorAll('img');
+                                for (const i of imgs) {
+                                    if (i.src && i.src.startsWith('data:image')) {
+                                        img = i;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (!img) return false;
+
+                            // Điều kiện: Ảnh tồn tại, khác ảnh cũ, và đã load thành công (complete)
+                            // naturalWidth > 0 đôi khi bị trễ với ảnh base64/SVG inline, nên có thể bỏ qua nếu ảnh có data:image
+                            const isBase64 = img.src.startsWith('data:image');
+                            const isLoaded = isBase64 ? img.src.length > 100 : (img.complete && img.naturalWidth > 0);
+
+                            console.log("🚀 ~ FormSubmitter ~ submitRecord ~ img.src !== previousSrc && isLoaded:", img.src)
+                            return img.src !== previousSrc && isLoaded;
+                        },
+                        { timeout: 5000 },
+                        oldSrc
+                    );
+
+                    // Lấy lại ảnh sau khi đợi xong
+                    captchaBase64 = await page.evaluate(() => {
+                        const img = document.querySelector('#imgCode');
+                        if (img && img.src) return img.src;
+                        // Fallback
+                        const imgs = document.querySelectorAll('img');
+                        for (const i of imgs) {
+                            if (i.src && i.src.startsWith('data:image')) return i.src;
+                        }
+                        return null;
+                    });
+                    console.log(`  [CAPTCHA] Ảnh mới đã tải xong hoàn toàn.`);
+                } catch (e) {
+                    console.log(`  [CAPTCHA] Mạng lag, timeout khi chờ ảnh mới. Lấy đại ảnh hiện tại...`);
+                    captchaBase64 = await page.evaluate(() => {
+                        const img = document.querySelector('#imgCode');
+                        if (img && img.src) return img.src;
+                        const imgs = document.querySelectorAll('img');
+                        for (const i of imgs) {
+                            if (i.src && i.src.startsWith('data:image')) return i.src;
+                        }
+                        return null;
+                    });
+                }
 
                 if (!captchaBase64) {
                     console.log(`  [CAPTCHA] No image found, refreshing...`);
-                    await this.refreshCaptcha(page);
-                    await sleep(1500);
+                    await sleep(1000);
                     continue;
                 }
 
                 // Captcha caching removed for production.
 
-                const code = await solveCaptcha(captchaBase64, this.geminiApiKey);
+                console.log("🚀 ~ FormSubmitter ~ submitRecord ~ captchaBase64:", captchaBase64)
+                const captchaResponse = await solveCaptcha(captchaBase64, this.geminiApiKey, attempt);
+                const code = captchaResponse.text;
+
+                if (captchaResponse.usedGemini) {
+                    isGeminiUsedForThisRecord = true;
+                }
+
                 if (!code || code.length < 2) {
                     console.log(`  [CAPTCHA] OCR failed ("${code}"), refreshing...`);
-                    await this.refreshCaptcha(page);
-                    await sleep(1500);
                     continue;
                 }
 
@@ -198,9 +268,10 @@ class FormSubmitter {
                 const isCaptchaRelatd = msg.includes('验证码') || msg.includes('captcha') || msg.includes('mã xác minh') ||
                     msg.includes('verification') || msg.includes('code');
                 const isTokenExpired = msg.includes('hết hạn') || msg.includes('đã nộp') || msg.includes('submitted') || msg.includes('expired');
+                const isTimeout = msg.includes('timeout') || msg.includes('không nhận được response');
 
-                if (isCaptchaRelatd || isTokenExpired) {
-                    console.log(`  [Submit] Retrying due to error: ${submitResult.message}`);
+                if (isCaptchaRelatd || isTokenExpired || isTimeout) {
+                    console.log(`  [Submit] Retrying due to error: ${submitResult.message} (Chuyển sang cách tiếp theo nếu có)`);
                     await sleep(500);
                     // Force a full reload to get fresh tokens and a clean state
                     const base = this.targetUrl || 'https://m.luxshare-ict.com/hr/idcardcollectforvnintroducer.html';
@@ -208,7 +279,7 @@ class FormSubmitter {
                     const formUrl = `${base}${separator}introducer=${encodeURIComponent(this.introducerName)}`;
                     await page.goto(formUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
                     await page.waitForSelector('.mui-input', { timeout: 10000 });
-                    
+
                     console.log(`  [Submit] Refreshing page again to ensure fresh token before re-fill...`);
                     await page.reload({ waitUntil: 'domcontentloaded', timeout: 15000 });
                     await page.waitForSelector('.mui-input', { timeout: 10000 });
@@ -255,9 +326,12 @@ class FormSubmitter {
             await page.close();
             // Gemini Free Tier limit is 15 req/min (4 seconds per req)
             // Sleep for 4.5 seconds to ensure we don't hit the rate limit when submitting a batch
-            if (this.geminiApiKey) {
-                console.log(`  [Rate Limit] Waiting 4.5s before next record to respect Gemini Free Tier...`);
+            if (this.geminiApiKey && isGeminiUsedForThisRecord) {
+                console.log(`  [Rate Limit] Đã phải dùng Gemini API. Đợi 4.5s để tránh lỗi 429...`);
                 await sleep(4500);
+            } else if (!isGeminiUsedForThisRecord) {
+                // Nếu dùng Local OCR hoặc thất bại mà không gọi Gemini
+                console.log(`  [Speed] Xử lý bằng Local OCR. Chạy tiếp ngay lập tức ⚡`);
             }
         }
     }
@@ -300,7 +374,7 @@ class FormSubmitter {
         return new Promise(async (resolve) => {
             const timeout = setTimeout(() => {
                 resolve({ success: false, message: 'Timeout - không nhận được response từ server' });
-            }, 15000);
+            }, TIMEOUT);
 
             // Listen for dialog (alert) - this is usually how the form shows results
             const dialogHandler = async (dialog) => {
@@ -374,7 +448,7 @@ class FormSubmitter {
                                 body.Success === true || body.success === true;
                             const message = body.Message || body.message || body.Msg || body.msg ||
                                 body.ErrMsg || body.errMsg || (success ? 'Thành công' : 'Thất bại');
-                            
+
                             resolve({ success, message, payload: payloadStr });
                         } else {
                             resolve({
